@@ -5,6 +5,7 @@ Lunar Lander RL Controller - Interactive TUI application for watching/playing
 with a pre-trained DQN agent in Gymnasium's LunarLander-v3 environment.
 """
 
+import os
 import sys
 import signal
 from enum import Enum
@@ -50,6 +51,7 @@ class LunarLanderApp:
         self.episode_reward = 0.0
         self.obs = None
         self.clock = None
+        self.scaled_display = None
 
         # Key state tracking for debouncing toggle keys
         self.key_just_pressed = {
@@ -59,11 +61,25 @@ class LunarLanderApp:
             pygame.K_q: False
         }
 
+        # Load window scale from environment variable
+        self.window_scale = self._get_window_scale()
+
         # Load model
         self._load_model()
 
         # Setup signal handler
         signal.signal(signal.SIGINT, self._signal_handler)
+
+    def _get_window_scale(self):
+        """Get window scale from environment variable with validation."""
+        try:
+            scale_str = os.environ.get('WINDOW_SCALE', '2')
+            scale = int(float(scale_str))
+            if scale <= 0:
+                return 2
+            return scale
+        except (ValueError, TypeError):
+            return 2
 
     def _load_model(self):
         """Load DQN model with fallback to human-only mode."""
@@ -216,11 +232,10 @@ class LunarLanderApp:
         """Main game loop."""
         # Initialize pygame for game input
         pygame.init()
-        pygame.display.set_caption("Lunar Lander RL Controller")
         self.clock = pygame.time.Clock()
 
         try:
-            self.env = gym.make("LunarLander-v3", render_mode="human")
+            self.env = gym.make("LunarLander-v3", render_mode="rgb_array")
         except Exception as e:
             self.console.print(f"[red]Failed to create environment: {e}[/red]")
             pygame.quit()
@@ -229,6 +244,19 @@ class LunarLanderApp:
         self.obs, _ = self.env.reset()
         self.episode_reward = 0.0
         self.paused = False
+
+        # Get first frame to determine dimensions
+        frame = self.env.render()
+        orig_height, orig_width = frame.shape[:2]
+
+        # Create scaled display window
+        scaled_width = orig_width * self.window_scale
+        scaled_height = orig_height * self.window_scale
+        self.scaled_display = pygame.display.set_mode((scaled_width, scaled_height))
+        pygame.display.set_caption("Lunar Lander RL Controller")
+
+        # Get the target FPS from environment metadata
+        self.target_fps = self.env.metadata.get("render_fps", 50)
 
         self.live.update(self.show_running_status())
 
@@ -259,8 +287,26 @@ class LunarLanderApp:
                     self.live.update(self.show_running_status())
 
             # Render and frame pacing
-            self.env.render()
-            self.clock.tick(120)
+            # Get frame as numpy array from environment
+            frame = self.env.render()
+
+            # Convert numpy array (HxWx3) to pygame surface
+            # Note: numpy array is (height, width, channels), pygame surface needs (width, height)
+            # We need to swap axes and transpose
+            surface = pygame.surfarray.make_surface(frame.swapaxes(0, 1))
+
+            # Scale surface using nearest-neighbor interpolation
+            scaled_surface = pygame.transform.scale(
+                surface,
+                self.scaled_display.get_size()
+            )
+
+            # Display the scaled frame
+            self.scaled_display.blit(scaled_surface, (0, 0))
+            pygame.display.flip()
+
+            # Limit frame rate to match environment's target FPS
+            self.clock.tick(self.target_fps)
 
     def _cleanup(self):
         """Clean up all resources."""
@@ -275,6 +321,7 @@ class LunarLanderApp:
         if pygame.get_init():
             pygame.quit()
             self.clock = None
+            self.scaled_display = None
 
     def run(self):
         """Main application loop."""

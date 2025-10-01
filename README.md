@@ -44,6 +44,33 @@ pip install -r requirements.txt
 python app.py
 ```
 
+## Configuration
+
+### Window Scaling
+
+You can control the pygame window size using the `WINDOW_SCALE` environment variable. This scales the original game window by the specified factor using nearest-neighbor interpolation.
+
+**Default value**: `2` (window is 2× larger than original)
+
+**Usage examples**:
+
+```bash
+# Native Python - default scale (2x)
+python app.py
+
+# Native Python - custom scale (4x)
+WINDOW_SCALE=4 python app.py
+
+# Native Python - no scaling (1x - original size)
+WINDOW_SCALE=1 python app.py
+```
+
+**Notes**:
+- Expected values are powers of 2 (1, 2, 4, 8), but any positive integer works
+- Non-integer values are converted to integers (e.g., `3.7` becomes `3`)
+- Invalid values (strings, negative, zero) default to `2`
+- Scaling uses nearest-neighbor interpolation to preserve pixel-perfect rendering
+
 ### Docker
 
 1. Build the Docker image:
@@ -58,8 +85,16 @@ xhost +local:docker
 
 3. Run the container:
 ```bash
+# Default scale (2x)
 docker run -it --rm \
   -e DISPLAY=$DISPLAY \
+  -v /tmp/.X11-unix:/tmp/.X11-unix \
+  lunar-lander
+
+# Custom scale (4x)
+docker run -it --rm \
+  -e DISPLAY=$DISPLAY \
+  -e WINDOW_SCALE=4 \
   -v /tmp/.X11-unix:/tmp/.X11-unix \
   lunar-lander
 ```
