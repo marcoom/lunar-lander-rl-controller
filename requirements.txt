@@ -1,0 +1,5 @@
+Box2D==2.3.10
+gymnasium==1.2.1
+pygame==2.6.1
+stable-baselines3[extra]==2.7.0
+rich==13.9.4

@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+Lunar Lander RL Controller - Interactive TUI application for watching/playing
+with a pre-trained DQN agent in Gymnasium's LunarLander-v3 environment.
+"""
+
+import sys
+import signal
+from enum import Enum
+from pathlib import Path
+
+import gymnasium as gym
+from stable_baselines3 import DQN
+from rich.console import Console
+from rich.panel import Panel
+from rich.text import Text
+import pygame
+
+
+# Action constants
+NOOP, LEFT_ENGINE, MAIN_ENGINE, RIGHT_ENGINE = 0, 1, 2, 3
+
+# Model path
+MODEL_PATH = "./models/lunar_lander_model.zip"
+
+
+class AppState(Enum):
+    """Application states."""
+    WELCOME = "welcome"
+    RUNNING = "running"
+    PAUSED = "paused"
+    EXITING = "exiting"
+
+
+class LunarLanderApp:
+    """Main application controller."""
+
+    def __init__(self):
+        self.console = Console()
+        self.state = AppState.WELCOME
+        self.agent_enabled = True
+        self.last_reward = 0.0
+        self.env = None
+        self.model = None
+        self.paused = False
+        self.episode_reward = 0.0
+        self.obs = None
+        self.clock = None
+
+        # Key state tracking for debouncing toggle keys
+        self.key_just_pressed = {
+            pygame.K_a: False,
+            pygame.K_p: False,
+            pygame.K_r: False,
+            pygame.K_q: False
+        }
+
+        # Load model
+        self._load_model()
+
+        # Setup signal handler
+        signal.signal(signal.SIGINT, self._signal_handler)
+
+    def _load_model(self):
+        """Load DQN model with fallback to human-only mode."""
+        if not Path(MODEL_PATH).exists():
+            self.console.print("[yellow]Model file not found or corrupt[/yellow]")
+            self.console.print("[yellow]Running in HUMAN-only mode[/yellow]\n")
+            self.agent_enabled = False
+            return
+
+        try:
+            # Create temporary environment for model loading
+            temp_env = gym.make("LunarLander-v3", render_mode=None)
+            self.model = DQN.load(MODEL_PATH, env=temp_env)
+            temp_env.close()
+        except Exception as e:
+            self.console.print(f"[yellow]Failed to load model: {e}[/yellow]")
+            self.console.print("[yellow]Running in HUMAN-only mode[/yellow]\n")
+            self.agent_enabled = False
+            self.model = None
+
+    def _signal_handler(self, signum, frame):
+        """Handle Ctrl+C signal."""
+        if self.state == AppState.WELCOME:
+            self._cleanup()
+            sys.exit(0)
+        else:
+            self.state = AppState.EXITING
+
+    def show_welcome_screen(self):
+        """Display welcome screen with controls."""
+        self.console.clear()
+
+        welcome_text = Text()
+        welcome_text.append("LUNAR LANDER RL CONTROLLER\n\n", style="bold cyan")
+        welcome_text.append("Watch the AI agent land safely!\n\n")
+        welcome_text.append("Controls:\n", style="bold")
+        welcome_text.append("  <- -> Fire left/right engines\n")
+        welcome_text.append("  ^     Fire main engine (up)\n")
+        welcome_text.append("  A     Toggle AI Agent\n")
+        welcome_text.append("  P     Pause/Resume\n")
+        welcome_text.append("  R     Reset Episode\n")
+        welcome_text.append("  Q     Quit to menu\n\n")
+        welcome_text.append("Press Enter to Play", style="bold green")
+
+        panel = Panel(welcome_text, border_style="cyan", padding=(1, 2))
+        self.console.print(panel)
+
+    def show_running_status(self):
+        """Display running status."""
+        self.console.clear()
+        agent_status = "ON" if self.agent_enabled else "OFF"
+        agent_color = "green" if self.agent_enabled else "red"
+
+        self.console.print("-" * 45)
+        self.console.print(f"Agent: [{agent_color}]{agent_status}[/{agent_color}]")
+        self.console.print("-" * 45)
+        self.console.print("Controls: Arrows Move | A Agent | P Pause | R Reset | Q Quit")
+        self.console.print("-" * 45)
+        self.console.print(f"Last Episode Reward: {self.last_reward:.2f}")
+        self.console.print("-" * 45)
+
+    def show_paused_status(self):
+        """Display paused status."""
+        self.console.clear()
+        agent_status = "ON" if self.agent_enabled else "OFF"
+        agent_color = "green" if self.agent_enabled else "red"
+
+        self.console.print("-" * 45)
+        self.console.print(f"Agent: [{agent_color}]{agent_status}[/{agent_color}]")
+        self.console.print("-" * 45)
+        self.console.print("[yellow]Paused (press P to resume)[/yellow]")
+        self.console.print("-" * 45)
+        self.console.print("Controls: Arrows Move | A Agent | P Pause | R Reset | Q Quit")
+        self.console.print("-" * 45)
+        self.console.print(f"Last Episode Reward: {self.last_reward:.2f}")
+        self.console.print("-" * 45)
+
+    def _process_events(self):
+        """Process pygame events for toggle keys and window events."""
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                self.state = AppState.EXITING
+
+            elif event.type == pygame.KEYDOWN:
+                # Toggle keys with debouncing
+                if event.key == pygame.K_a:
+                    if not self.key_just_pressed[pygame.K_a] and self.model is not None:
+                        self.agent_enabled = not self.agent_enabled
+                        if not self.paused:
+                            self.show_running_status()
+                        else:
+                            self.show_paused_status()
+                    self.key_just_pressed[pygame.K_a] = True
+
+                elif event.key == pygame.K_p:
+                    if not self.key_just_pressed[pygame.K_p]:
+                        self.paused = not self.paused
+                        if self.paused:
+                            self.show_paused_status()
+                        else:
+                            self.show_running_status()
+                    self.key_just_pressed[pygame.K_p] = True
+
+                elif event.key == pygame.K_r:
+                    if not self.key_just_pressed[pygame.K_r]:
+                        self.last_reward = self.episode_reward
+                        self.obs, _ = self.env.reset()
+                        self.episode_reward = 0.0
+                        self.paused = False
+                        self.show_running_status()
+                    self.key_just_pressed[pygame.K_r] = True
+
+                elif event.key in (pygame.K_q, pygame.K_ESCAPE):
+                    if not self.key_just_pressed[pygame.K_q]:
+                        self.state = AppState.EXITING
+                    self.key_just_pressed[pygame.K_q] = True
+
+            elif event.type == pygame.KEYUP:
+                # Reset debounce state when key is released
+                if event.key in self.key_just_pressed:
+                    self.key_just_pressed[event.key] = False
+
+    def _get_human_action(self):
+        """Get human action from keyboard state (supports holding keys)."""
+        keys = pygame.key.get_pressed()
+
+        # Priority: Up > Left > Right
+        if keys[pygame.K_UP]:
+            return MAIN_ENGINE
+        elif keys[pygame.K_LEFT]:
+            return LEFT_ENGINE
+        elif keys[pygame.K_RIGHT]:
+            return RIGHT_ENGINE
+
+        return None
+
+    def _get_agent_action(self):
+        """Get action from DQN agent."""
+        if self.model is None or not self.agent_enabled:
+            return None
+
+        try:
+            action, _ = self.model.predict(self.obs, deterministic=True)
+            return int(action)
+        except:
+            return None
+
+    def run_game_loop(self):
+        """Main game loop."""
+        # Initialize pygame for game input
+        pygame.init()
+        self.clock = pygame.time.Clock()
+
+        try:
+            self.env = gym.make("LunarLander-v3", render_mode="human")
+        except Exception as e:
+            self.console.print(f"[red]Failed to create environment: {e}[/red]")
+            pygame.quit()
+            sys.exit(1)
+
+        self.obs, _ = self.env.reset()
+        self.episode_reward = 0.0
+        self.paused = False
+
+        self.show_running_status()
+
+        while self.state == AppState.RUNNING:
+            # Process pygame events (window close, toggle keys)
+            self._process_events()
+
+            if not self.paused:
+                # Get human action from key state
+                human_action = self._get_human_action()
+
+                # Determine final action (human overrides agent)
+                if human_action is not None:
+                    action = human_action
+                else:
+                    agent_action = self._get_agent_action()
+                    action = agent_action if agent_action is not None else NOOP
+
+                # Step environment
+                self.obs, reward, terminated, truncated, _ = self.env.step(action)
+                self.episode_reward += reward
+
+                # Handle episode end
+                if terminated or truncated:
+                    self.last_reward = self.episode_reward
+                    self.obs, _ = self.env.reset()
+                    self.episode_reward = 0.0
+                    self.show_running_status()
+
+            # Render and frame pacing
+            self.env.render()
+            self.clock.tick(120)
+
+    def _cleanup(self):
+        """Clean up all resources."""
+        if self.env is not None:
+            try:
+                self.env.close()
+            except:
+                pass
+            self.env = None
+
+        # Quit pygame if initialized
+        if pygame.get_init():
+            pygame.quit()
+            self.clock = None
+
+    def run(self):
+        """Main application loop."""
+        while True:
+            if self.state == AppState.WELCOME:
+                self.show_welcome_screen()
+
+                # Wait for Enter key using terminal input
+                try:
+                    user_input = input()
+                    if user_input == '' or user_input.lower() in ('', 'enter', 'start'):
+                        self.state = AppState.RUNNING
+                except (KeyboardInterrupt, EOFError):
+                    break
+
+            elif self.state == AppState.RUNNING:
+                self.run_game_loop()
+
+            elif self.state == AppState.EXITING:
+                self._cleanup()
+                self.state = AppState.WELCOME
+
+        self._cleanup()
+
+
+def main():
+    """Entry point."""
+    app = LunarLanderApp()
+    app.run()
+
+
+if __name__ == "__main__":
+    main()
