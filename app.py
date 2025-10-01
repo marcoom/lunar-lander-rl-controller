@@ -5,7 +5,6 @@ Lunar Lander RL Controller - Interactive TUI application for watching/playing
 with a pre-trained DQN agent in Gymnasium's LunarLander-v3 environment.
 """
 
-import os
 import sys
 import signal
 from enum import Enum
@@ -51,7 +50,7 @@ class LunarLanderApp:
         self.episode_reward = 0.0
         self.obs = None
         self.clock = None
-        self.scaled_display = None
+        self.display = None
 
         # Key state tracking for debouncing toggle keys
         self.key_just_pressed = {
@@ -61,25 +60,11 @@ class LunarLanderApp:
             pygame.K_q: False
         }
 
-        # Load window scale from environment variable
-        self.window_scale = self._get_window_scale()
-
         # Load model
         self._load_model()
 
         # Setup signal handler
         signal.signal(signal.SIGINT, self._signal_handler)
-
-    def _get_window_scale(self):
-        """Get window scale from environment variable with validation."""
-        try:
-            scale_str = os.environ.get('WINDOW_SCALE', '2')
-            scale = int(float(scale_str))
-            if scale <= 0:
-                return 2
-            return scale
-        except (ValueError, TypeError):
-            return 2
 
     def _load_model(self):
         """Load DQN model with fallback to human-only mode."""
@@ -163,6 +148,11 @@ class LunarLanderApp:
         for event in pygame.event.get():
             if event.type == pygame.QUIT:
                 self.state = AppState.EXITING
+
+            elif event.type == pygame.VIDEORESIZE:
+                # Window was resized - pygame 2 automatically resizes the display surface
+                # No action needed, just acknowledge the event
+                pass
 
             elif event.type == pygame.KEYDOWN:
                 # Toggle keys with debouncing
@@ -249,10 +239,10 @@ class LunarLanderApp:
         frame = self.env.render()
         orig_height, orig_width = frame.shape[:2]
 
-        # Create scaled display window
-        scaled_width = orig_width * self.window_scale
-        scaled_height = orig_height * self.window_scale
-        self.scaled_display = pygame.display.set_mode((scaled_width, scaled_height))
+        # Create resizable display window with 2x default scaling
+        default_width = orig_width * 2
+        default_height = orig_height * 2
+        self.display = pygame.display.set_mode((default_width, default_height), pygame.RESIZABLE)
         pygame.display.set_caption("Lunar Lander RL Controller")
 
         # Get the target FPS from environment metadata
@@ -295,14 +285,14 @@ class LunarLanderApp:
             # We need to swap axes and transpose
             surface = pygame.surfarray.make_surface(frame.swapaxes(0, 1))
 
-            # Scale surface using nearest-neighbor interpolation
-            scaled_surface = pygame.transform.scale(
-                surface,
-                self.scaled_display.get_size()
-            )
+            # Get current window size (may have been resized by user)
+            current_size = self.display.get_size()
+
+            # Scale surface using nearest-neighbor interpolation to fit current window size
+            scaled_surface = pygame.transform.scale(surface, current_size)
 
             # Display the scaled frame
-            self.scaled_display.blit(scaled_surface, (0, 0))
+            self.display.blit(scaled_surface, (0, 0))
             pygame.display.flip()
 
             # Limit frame rate to match environment's target FPS
@@ -321,7 +311,7 @@ class LunarLanderApp:
         if pygame.get_init():
             pygame.quit()
             self.clock = None
-            self.scaled_display = None
+            self.display = None
 
     def run(self):
         """Main application loop."""
