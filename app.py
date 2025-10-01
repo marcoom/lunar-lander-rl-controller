@@ -15,6 +15,7 @@ from stable_baselines3 import DQN
 from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
+from rich.live import Live
 import pygame
 import readchar
 
@@ -39,6 +40,7 @@ class LunarLanderApp:
 
     def __init__(self):
         self.console = Console()
+        self.live = None
         self.state = AppState.WELCOME
         self.agent_enabled = True
         self.last_reward = 0.0
@@ -91,9 +93,7 @@ class LunarLanderApp:
             self.state = AppState.EXITING
 
     def show_welcome_screen(self):
-        """Display welcome screen with controls."""
-        self.console.clear()
-
+        """Build welcome screen renderable."""
         welcome_text = Text()
         welcome_text.append("LUNAR LANDER RL CONTROLLER\n\n", style="bold cyan")
         welcome_text.append("Watch the AI agent land safely!\n\n")
@@ -106,38 +106,41 @@ class LunarLanderApp:
         welcome_text.append("  Q     Quit to menu\n\n")
         welcome_text.append("Press Enter to Play", style="bold green")
 
-        panel = Panel(welcome_text, border_style="cyan", padding=(1, 2))
-        self.console.print(panel)
+        return Panel(welcome_text, border_style="cyan", padding=(1, 2))
 
     def show_running_status(self):
-        """Display running status."""
-        self.console.clear()
+        """Build running status renderable."""
         agent_status = "ON" if self.agent_enabled else "OFF"
         agent_color = "green" if self.agent_enabled else "red"
 
-        self.console.print("-" * 45)
-        self.console.print(f"Agent: [{agent_color}]{agent_status}[/{agent_color}]")
-        self.console.print("-" * 45)
-        self.console.print("Controls: Arrows Move | A Agent | P Pause | R Reset | Q Quit")
-        self.console.print("-" * 45)
-        self.console.print(f"Last Episode Reward: {self.last_reward:.2f}")
-        self.console.print("-" * 45)
+        text = Text()
+        text.append("-" * 45 + "\n")
+        text.append(f"Agent: {agent_status}\n", style=agent_color)
+        text.append("-" * 45 + "\n")
+        text.append("Controls: Arrows Move | A Agent | P Pause | R Reset | Q Quit\n")
+        text.append("-" * 45 + "\n")
+        text.append(f"Last Episode Reward: {self.last_reward:.2f}\n")
+        text.append("-" * 45)
+
+        return text
 
     def show_paused_status(self):
-        """Display paused status."""
-        self.console.clear()
+        """Build paused status renderable."""
         agent_status = "ON" if self.agent_enabled else "OFF"
         agent_color = "green" if self.agent_enabled else "red"
 
-        self.console.print("-" * 45)
-        self.console.print(f"Agent: [{agent_color}]{agent_status}[/{agent_color}]")
-        self.console.print("-" * 45)
-        self.console.print("[yellow]Paused (press P to resume)[/yellow]")
-        self.console.print("-" * 45)
-        self.console.print("Controls: Arrows Move | A Agent | P Pause | R Reset | Q Quit")
-        self.console.print("-" * 45)
-        self.console.print(f"Last Episode Reward: {self.last_reward:.2f}")
-        self.console.print("-" * 45)
+        text = Text()
+        text.append("-" * 45 + "\n")
+        text.append(f"Agent: {agent_status}\n", style=agent_color)
+        text.append("-" * 45 + "\n")
+        text.append("Paused (press P to resume)\n", style="yellow")
+        text.append("-" * 45 + "\n")
+        text.append("Controls: Arrows Move | A Agent | P Pause | R Reset | Q Quit\n")
+        text.append("-" * 45 + "\n")
+        text.append(f"Last Episode Reward: {self.last_reward:.2f}\n")
+        text.append("-" * 45)
+
+        return text
 
     def _process_events(self):
         """Process pygame events for toggle keys and window events."""
@@ -151,18 +154,18 @@ class LunarLanderApp:
                     if not self.key_just_pressed[pygame.K_a] and self.model is not None:
                         self.agent_enabled = not self.agent_enabled
                         if not self.paused:
-                            self.show_running_status()
+                            self.live.update(self.show_running_status())
                         else:
-                            self.show_paused_status()
+                            self.live.update(self.show_paused_status())
                     self.key_just_pressed[pygame.K_a] = True
 
                 elif event.key == pygame.K_p:
                     if not self.key_just_pressed[pygame.K_p]:
                         self.paused = not self.paused
                         if self.paused:
-                            self.show_paused_status()
+                            self.live.update(self.show_paused_status())
                         else:
-                            self.show_running_status()
+                            self.live.update(self.show_running_status())
                     self.key_just_pressed[pygame.K_p] = True
 
                 elif event.key == pygame.K_r:
@@ -171,7 +174,7 @@ class LunarLanderApp:
                         self.obs, _ = self.env.reset()
                         self.episode_reward = 0.0
                         self.paused = False
-                        self.show_running_status()
+                        self.live.update(self.show_running_status())
                     self.key_just_pressed[pygame.K_r] = True
 
                 elif event.key in (pygame.K_q, pygame.K_ESCAPE):
@@ -227,7 +230,7 @@ class LunarLanderApp:
         self.episode_reward = 0.0
         self.paused = False
 
-        self.show_running_status()
+        self.live.update(self.show_running_status())
 
         while self.state == AppState.RUNNING:
             # Process pygame events (window close, toggle keys)
@@ -253,7 +256,7 @@ class LunarLanderApp:
                     self.last_reward = self.episode_reward
                     self.obs, _ = self.env.reset()
                     self.episode_reward = 0.0
-                    self.show_running_status()
+                    self.live.update(self.show_running_status())
 
             # Render and frame pacing
             self.env.render()
@@ -275,28 +278,40 @@ class LunarLanderApp:
 
     def run(self):
         """Main application loop."""
-        while True:
-            if self.state == AppState.WELCOME:
-                self.show_welcome_screen()
+        self.console.clear()
+        self.console.show_cursor(False)
 
-                # Wait for key press (Enter to start, Q to quit)
-                try:
-                    key = readchar.readkey()
-                    if key.lower() == 'q':
+        self.live = Live(
+            self.show_welcome_screen(),
+            console=self.console,
+            refresh_per_second=30,
+            screen=True
+        )
+
+        with self.live:
+            while True:
+                if self.state == AppState.WELCOME:
+                    self.live.update(self.show_welcome_screen())
+
+                    # Wait for key press (Enter to start, Q to quit)
+                    try:
+                        key = readchar.readkey()
+                        if key.lower() == 'q':
+                            break
+                        elif key in ('\r', '\n', readchar.key.ENTER):
+                            self.state = AppState.RUNNING
+                    except (KeyboardInterrupt, EOFError):
                         break
-                    elif key in ('\r', '\n', readchar.key.ENTER):
-                        self.state = AppState.RUNNING
-                except (KeyboardInterrupt, EOFError):
-                    break
 
-            elif self.state == AppState.RUNNING:
-                self.run_game_loop()
+                elif self.state == AppState.RUNNING:
+                    self.run_game_loop()
 
-            elif self.state == AppState.EXITING:
-                self._cleanup()
-                self.state = AppState.WELCOME
+                elif self.state == AppState.EXITING:
+                    self._cleanup()
+                    self.state = AppState.WELCOME
 
         self._cleanup()
+        self.console.show_cursor(True)
 
 
 def main():
