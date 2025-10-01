@@ -16,6 +16,7 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
 import pygame
+import readchar
 
 
 # Action constants
@@ -277,10 +278,12 @@ class LunarLanderApp:
             if self.state == AppState.WELCOME:
                 self.show_welcome_screen()
 
-                # Wait for Enter key using terminal input
+                # Wait for key press (Enter to start, Q to quit)
                 try:
-                    user_input = input()
-                    if user_input == '' or user_input.lower() in ('', 'enter', 'start'):
+                    key = readchar.readkey()
+                    if key.lower() == 'q':
+                        break
+                    elif key in ('\r', '\n', readchar.key.ENTER):
                         self.state = AppState.RUNNING
                 except (KeyboardInterrupt, EOFError):
                     break
