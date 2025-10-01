@@ -1,11 +1,17 @@
 # Lunar Lander RL Controller
 
-Play or watch a pre-trained RL agent land a spacecraft in Gymnasium's LunarLander-v3. Switch seamlessly between human control and AI, with live status in the terminal and smooth gameplay.
+This interactive application brings together deep reinforcement learning and human control in Gymnasium's LunarLander-v3 environment. Watch a Deep Q-Network (DQN) agent—trained through thousands of simulated landings—navigate the complexities of lunar descent, or take the controls yourself and feel the challenge of balancing thrust, orientation, and fuel efficiency.
+
+![Interactive demo](media/demo.gif)
+
+At its core, this project demonstrates how neural networks learn optimal control policies through trial and error. The pre-trained agent uses a Multi-Layer Perceptron (MLP) to process the lander's state (position, velocity, angle, angular velocity, and leg contact) and outputs Q-values for four discrete actions: do nothing, fire left engine, fire main engine, or fire right engine. Through the DQN algorithm, it learned to maximize cumulative rewards by safely landing the spacecraft while minimizing fuel consumption.
+
+Whether you're exploring reinforcement learning concepts, studying action-value functions, or simply enjoy the thrill of piloting a lunar lander, this application offers a seamless blend of AI demonstration and hands-on gameplay.
 
 ## Features
 
-- **Interactive TUI**: Clean terminal interface with real-time status updates
-- **Hybrid Control**: Seamlessly switch between AI agent and manual control
+- **Interactive Terminal User Interface**: Clean terminal interface with real-time status updates
+- **Hybrid Control**: Seamlessly switch between AI agent and manual control mid-flight
 - **Pre-trained DQN Agent**: Watch a trained Deep Q-Network successfully land the spacecraft
 - **Human Override**: Your keyboard input always takes priority over the AI
 - **Pause/Resume**: Freeze physics and resume gameplay at any time
@@ -15,7 +21,6 @@ Play or watch a pre-trained RL agent land a spacecraft in Gymnasium's LunarLande
 
 - Python 3.10+
 - X11 display server (for rendering the game window)
-- Pre-trained model at `./models/lunar_lander_model.zip`
 
 ## Installation
 
@@ -44,20 +49,27 @@ pip install -r requirements.txt
 python app.py
 ```
 
-## Configuration
+### Docker
 
-### Window Resizing
+**Pre-built image available on Docker Hub:** https://hub.docker.com/r/marcoom/lunar-lander-rl-controller
 
-The game window is fully resizable - you can drag the window edges or corners to any size you prefer. The game content will automatically scale to fill the window using nearest-neighbor interpolation to preserve pixel-perfect rendering.
+#### Using pre-built image:
 
-**Default window size**: 2× the original game resolution (approximately 1200×800 pixels)
+```bash
+# Allow X11 connections (Linux)
+xhost +local:docker
 
-**Notes**:
-- Window size persists across episode resets (R key or auto-restart)
-- Window resets to default size when returning to the main menu (Q key)
-- Scaling uses nearest-neighbor interpolation for crisp, pixel-perfect graphics
+# Run the container
+docker run -it --rm \
+  -e DISPLAY=$DISPLAY \
+  -v /tmp/.X11-unix:/tmp/.X11-unix \
+  marcoom/lunar-lander-rl-controller
 
-## Docker
+# Clean up X11 permissions after use
+xhost -local:docker
+```
+
+#### Building from source:
 
 1. Build the Docker image:
 ```bash
@@ -96,83 +108,96 @@ xhost -local:docker
 | **Q** | Quit | Return to main menu |
 | **Ctrl+C** | Exit | Emergency shutdown (clean exit) |
 
-### Control Priority
+## Reinforcement Learning & Training
 
-- When the AI agent is enabled, your keyboard input **always overrides** the agent's actions
-- If both left and right arrow keys are pressed simultaneously, no action is taken (noop)
-- The up arrow key has the highest priority among directional inputs
+### Agent-Environment Loop
 
-## Gameplay
+![Agent-Environment Loop](media/agent-environment-loop.png)
 
-1. **Launch**: Run `python app.py` to start the application
-2. **Welcome Screen**: Press Enter to begin
-3. **Play/Watch**:
-   - Press A to toggle between AI control and manual control
-   - Use arrow keys to control the spacecraft manually
-   - Press P to pause/resume at any time
-4. **Episodes**:
-   - Episodes automatically restart after landing or crashing
-   - Last episode reward is displayed in the terminal
-   - Press R to manually reset an episode
-5. **Exit**: Press Q to return to the menu, or Ctrl+C to exit entirely
+The agent learns through interaction with the environment in a continuous feedback loop:
 
-## Model Information
+1. **Observation**: The agent receives an 8-dimensional state vector containing position, velocity, angle, angular velocity, and leg contact sensors
+2. **Action**: The agent selects one of 4 discrete actions (noop, fire left engine, fire main engine, fire right engine)
+3. **Reward**: The environment returns a scalar reward signal based on proximity to landing pad, orientation, speed, and fuel efficiency
+4. **Learning**: The DQN updates its Q-function to better predict which actions lead to higher cumulative rewards
 
-The pre-trained DQN model is located at `./models/lunar_lander_model.zip`. This model was trained using Stable Baselines3 on the LunarLander-v3 environment with discrete actions.
+### Deep Q-Network Architecture
 
-**Training details:**
-- Algorithm: Deep Q-Network (DQN)
-- Environment: LunarLander-v3 (discrete action space)
-- No VecNormalize or special wrappers used
-- Success threshold: 200+ points
+The pre-trained DQN model (`./models/lunar_lander_model.zip`) uses a Multi-Layer Perceptron with the following characteristics:
 
-If the model file is missing or corrupt, the application will automatically fall back to **human-only mode** where you can still play manually.
+**Network Specifications:**
+- **Input Layer**: 8-dimensional continuous state space
+  - [0-1] Position (x, y coordinates)
+  - [2-3] Velocity (horizontal and vertical speed)
+  - [4-5] Orientation (angle and angular velocity)
+  - [6-7] Leg contact sensors (binary)
+- **Hidden Layers**: Two layers of 256 neurons each with ReLU activation
+- **Output Layer**: 4 Q-values (one per action: noop, left, main, right)
+- **Algorithm**: DQN with experience replay and target network stabilization
 
-## Episode Scoring
+**Training Configuration:**
+- Training timesteps: 1,000,000
+- Learning rate: 6.3e-4
+- Experience replay buffer: 50,000 transitions
+- Batch size: 128
+- Discount factor (γ): 0.99
+- Exploration: Epsilon-greedy (ε: 1.0 → 0.1 over 12% of training)
+- Target network update frequency: Every 250 steps
 
-Episodes are scored based on:
+### Reward System & Episode Scoring
+
+Episodes are scored based on multiple factors that encourage safe, efficient landings:
+
+**Continuous Rewards:**
 - **Distance to landing pad**: Closer = higher reward
 - **Speed**: Slower = higher reward
 - **Orientation**: Upright = higher reward
 - **Leg contact**: +10 points per leg touching ground
-- **Engine usage**: -0.03 points per frame for side engines, -0.3 for main engine
-- **Landing outcome**: +100 for safe landing, -100 for crash
+- **Fuel efficiency**: -0.03 points per frame for side engines, -0.3 for main engine
 
-An episode scoring **≥200 points** is considered successful.
+**Terminal Rewards:**
+- **Safe landing**: +100 points
+- **Crash**: -100 points
 
-## Troubleshooting
+**Success threshold**: Episodes scoring **≥200 points** are considered successful.
 
-### "Model file not found or corrupt"
-The application will run in human-only mode. You can still play manually, but the AI agent will be disabled. To enable the agent, ensure `./models/lunar_lander_model.zip` exists.
+### Training Results
 
-### "Failed to create environment"
-Make sure all dependencies are installed correctly:
-```bash
-pip install -r requirements.txt
+![Training Progress](media/training-progress.png)
+
+The training curve shows how the agent's performance improves over episodes. The reward signal guides the agent toward safer landings with less fuel consumption.
+
+![Policy Comparison](media/policy-comparison.png)
+
+The DQN learns to solve complex control problems that are difficult to hand-engineer, discovering strategies like hovering at optimal heights, using minimal fuel through precise engine control, and correcting orientation proactively.
+
+### Train Your Own Agent
+
+To train a new model from scratch, use the Jupyter notebook at `notebooks/train_model.ipynb`. The notebook provides a comprehensive educational walkthrough of the complete reinforcement learning pipeline, including baseline policy implementations, DQN training configuration, performance analysis, and statistical comparisons.
+
+After training, export your model and replace `./models/lunar_lander_model.zip` to use it in the interactive application. If the model file is missing or corrupt, the application automatically falls back to **human-only mode**.
+
+## Project Structure
+
 ```
-
-### X11 Display Issues (Docker)
-If the game window doesn't appear:
-1. Verify X11 forwarding is enabled: `echo $DISPLAY`
-2. Check X11 permissions: `xhost +local:docker`
-3. Ensure `/tmp/.X11-unix` is mounted correctly
-4. Try setting DISPLAY explicitly: `-e DISPLAY=:0`
-
-### Window Closes Immediately
-If running in Docker without proper X11 setup, the application may fail to create the window. Verify your X11 configuration.
-
-### Poor Performance
-The application runs at native speed without FPS caps. If performance is poor:
-- Close other GPU-intensive applications
-- Verify Box2D is properly installed: `pip install gymnasium[box2d]`
-
-## Development
-
-To train a new model, use the Jupyter notebook in `notebooks/train_model.ipynb`. Training is separate from the runtime application.
-
-## License
-
-See [LICENSE](LICENSE) file for details.
+├── app.py                          # Main application with game loop and AI integration
+├── Dockerfile                      # Docker configuration for containerized deployment
+├── docs/
+│   └── PRD.md                     # Product Requirements Document
+├── LICENSE                         # MIT License
+├── media/                          # Images and demo assets
+│   ├── demo.gif                   # Interactive demo showcasing gameplay
+│   ├── agent-environment-loop.png # RL concept diagram
+│   ├── training-progress.png      # Training metrics visualization
+│   └── policy-comparison.png      # Performance comparison chart
+├── models/
+│   └── lunar_lander_model.zip     # Pre-trained DQN model weights
+├── notebooks/
+│   └── train_model.ipynb          # Jupyter notebook for training new models
+├── README.md                       # This file
+├── requirements.txt                # Python dependencies
+└── test.py                         # Unit tests
+```
 
 ## Architecture
 
@@ -182,4 +207,6 @@ See [LICENSE](LICENSE) file for details.
 - **Priority control**: Human input always overrides AI actions
 - **Clean shutdown**: Proper resource cleanup on all exit paths
 
-For more details, see [docs/PRD.md](docs/PRD.md).
+## License
+
+This project is released under the **MIT License**. See `LICENSE` for details.
