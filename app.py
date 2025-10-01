@@ -213,6 +213,7 @@ class LunarLanderApp:
         """Main game loop."""
         # Initialize pygame for game input
         pygame.init()
+        pygame.display.set_caption("Lunar Lander RL Controller")
         self.clock = pygame.time.Clock()
 
         try:
